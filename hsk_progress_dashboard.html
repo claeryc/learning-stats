@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HSK Progress Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+    <div class="dashboard">
+        <div id="achievements-card" class="card" style="display: none;">
+            <h2>Achievements</h2>
+            <div class="achievements-container">
+                <button class="scroll-arrow" id="scroll-left">&lt;</button>
+                <div class="achievements-grid-wrapper" id="achievements-wrapper">
+                    <div id="achievements-grid" class="achievements-grid"></div>
+                </div>
+                <button class="scroll-arrow" id="scroll-right">&gt;</button>
+            </div>
+        </div>
+
+        <div class="card summary" id="summary-stats"></div>
+
+        <div class="card">
+             <div class="tabs">
+                <div class="tab active" data-tab="weekly">Daily</div>
+                <div class="tab" data-tab="monthly">Monthly</div>
+                <div class="tab" data-tab="comparison">Comparison</div>
+            </div>
+            <div class="filter-container" id="monthly-filter" style="display: none;">
+                <label for="month-selector">Select Month:</label>
+                <select id="month-selector"></select>
+            </div>
+            <div id="weekly-panel" class="tab-panel active"></div>
+            <div id="monthly-panel" class="tab-panel"></div>
+            <div id="comparison-panel" class="tab-panel"></div>
+        </div>
+        
+        <div id="quests-card" class="card" style="display: none;">
+            <h2>Quests</h2>
+            <div id="quests-list"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const [progressResponse, questsResponse, achievementsResponse] = await Promise.all([
+                    fetch('../../data/xp/learner-progress.json'),
+                    fetch('quests.json'),
+                    fetch('achievements.json')
+                ]);
+
+                if (!progressResponse.ok) throw new Error(`Failed to load learner-progress.json: ${progressResponse.statusText}`);
+                if (!questsResponse.ok) throw new Error(`Failed to load quests.json: ${questsResponse.statusText}`);
+                if (!achievementsResponse.ok) throw new Error(`Failed to load achievements.json: ${achievementsResponse.statusText}`);
+
+                const progressData = await progressResponse.json();
+                const questsData = await questsResponse.json();
+                const achievementsData = await achievementsResponse.json();
+
+                initializeDashboard(progressData, questsData, achievementsData);
+
+            } catch (error) {
+                console.error("Failed to initialize dashboard:", error);
+                document.body.innerHTML = `<div style="color: red; text-align: center; padding: 20px;">Error loading data: ${error.message}. Please check the console.</div>`;
+            }
+        });
+
+        function initializeDashboard(progressData, questsData, achievementsData) {
+            renderSummary(progressData);
+            populateMonthSelector(progressData.sessions);
+            setupTabs(progressData);
+            
+            const config = { show_achievements: true }; 
+            if (config.show_achievements && achievementsData.length > 0) {
+                renderAchievements(achievementsData);
+                setupAchievementScroller(achievementsData.length);
+            }
+
+            renderQuests(questsData);
+            updateView(progressData); 
+        }
+        
+        function setupAchievementScroller(totalBadges) {
+            const wrapper = document.getElementById('achievements-wrapper');
+            const grid = document.getElementById('achievements-grid');
+            const scrollLeftBtn = document.getElementById('scroll-left');
+            const scrollRightBtn = document.getElementById('scroll-right');
+            
+            if (!wrapper || !grid || !scrollLeftBtn || !scrollRightBtn) return;
+
+            const BADGE_WIDTH = 80;
+            const GAP = 15;
+            let currentIndex = 0;
+            let visibleBadges = 5; // desktop count
+
+            function updateLayout() {
+                // number of badges
+                if (window.innerWidth < 500) {
+                    visibleBadges = 3;
+                } else if (window.innerWidth < 750) {
+                    visibleBadges = 4;
+                } else { 
+                    visibleBadges = 5;
+                }
+
+                if (totalBadges <= visibleBadges) {
+                    scrollLeftBtn.style.display = 'none';
+                    scrollRightBtn.style.display = 'none';
+                    wrapper.style.width = 'auto';
+                    grid.style.justifyContent = 'center';
+                    currentIndex = 0; // index scroll y/n
+                } else {
+                    scrollLeftBtn.style.display = 'block';
+                    scrollRightBtn.style.display = 'block';
+                    grid.style.justifyContent = 'flex-start'; // scroll behavior
+                    // wrapper width
+                    const wrapperWidth = (visibleBadges * BADGE_WIDTH) + ((visibleBadges - 1) * GAP);
+                    wrapper.style.width = `${wrapperWidth}px`;
+                }
+
+                updateArrowStates();
+                scrollToCurrentIndex();
+            }
+
+            function updateArrowStates() {
+                scrollLeftBtn.disabled = currentIndex === 0;
+                scrollRightBtn.disabled = currentIndex >= totalBadges - visibleBadges;
+            }
+
+            function scrollToCurrentIndex() {
+                const offset = currentIndex * (BADGE_WIDTH + GAP);
+                grid.style.transform = `translateX(-${offset}px)`;
+            }
+
+            scrollLeftBtn.addEventListener('click', () => {
+                if (currentIndex > 0) {
+                    currentIndex--;
+                    scrollToCurrentIndex();
+                    updateArrowStates();
+                }
+            });
+
+            scrollRightBtn.addEventListener('click', () => {
+                if (currentIndex < totalBadges - visibleBadges) {
+                    currentIndex++;
+                    scrollToCurrentIndex();
+                    updateArrowStates();
+                }
+            });
+
+            window.addEventListener('resize', updateLayout);
+            updateLayout(); // layout
+        }
+        
+        function setupTabs(progressData) {
+            const tabs = document.querySelectorAll('.tab');
+            const monthSelector = document.getElementById('month-selector');
+            
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    tabs.forEach(t => t.classList.remove('active'));
+                    tab.classList.add('active');
+                    updateView(progressData);
+                });
+            });
+            monthSelector.addEventListener('change', () => updateView(progressData));
+        }
+
+        function updateView(progressData) {
+            const activeTab = document.querySelector('.tab.active').dataset.tab;
+            document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.remove('active'));
+            
+            const activePanel = document.getElementById(`${activeTab}-panel`);
+            activePanel.classList.add('active');
+
+            document.getElementById('monthly-filter').style.display = (activeTab === 'monthly') ? 'flex' : 'none';
+
+            switch (activeTab) {
+                case 'weekly': renderLast7Days(progressData.sessions, activePanel); break;
+                case 'monthly': renderMonthlyView(progressData.sessions, document.getElementById('month-selector').value, activePanel); break;
+                case 'comparison': renderMonthlyComparison(progressData.sessions, activePanel); break;
+            }
+        }
+        
+        function renderAchievements(achievements) {
+            const container = document.getElementById('achievements-grid');
+            const card = document.getElementById('achievements-card');
+            if (!achievements || achievements.length === 0) return;
+            
+            card.style.display = 'block';
+            container.innerHTML = '';
+            
+            achievements.forEach(ach => {
+                const badgeEl = document.createElement('div');
+                badgeEl.className = `achievement-badge ${ach.unlocked ? 'unlocked' : 'locked'}`;
+                badgeEl.innerHTML = `
+                    <img src="${ach.image}" alt="${ach.name} Badge">
+                    <div class="badge-name">${ach.name}</div>
+                `;
+                container.appendChild(badgeEl);
+            });
+        }
+
+        function renderQuests(quests) {
+            const container = document.getElementById('quests-list');
+            const card = document.getElementById('quests-card');
+            if (quests && quests.length > 0) {
+                card.style.display = 'block';
+                container.innerHTML = '';
+                quests.forEach(quest => {
+                    const progressPercent = quest.target > 0 ? (quest.progress / quest.target) * 100 : 0;
+                    const questEl = document.createElement('div');
+                    questEl.className = 'quest';
+                    questEl.innerHTML = `
+                        <div class="quest-title">${quest.title}</div>
+                        <div class="quest-description">${quest.description}</div>
+                        <div class="progress-bar-container">
+                            <div class="progress-bar" style="width: ${progressPercent}%;"></div>
+                        </div>
+                        <div class="quest-progress-text">${quest.progress} / ${quest.target}</div>
+                    `;
+                    container.appendChild(questEl);
+                });
+            }
+        }
+
+        function renderSummary(data) {
+            const container = document.getElementById('summary-stats');
+            container.innerHTML = `<div class="stat"><div class="stat-value">${data.level}</div><div class="stat-label">Level</div></div>
+                                   <div class="stat"><div class="stat-value">${data.xp}</div><div class="stat-label">Total XP</div></div>
+                                   <div class="stat"><div class="stat-value">${data.streak}</div><div class="stat-label">Streak</div></div>`;
+        }
+
+        function populateMonthSelector(sessions) {
+            if (!sessions || sessions.length === 0) return;
+            const monthSelector = document.getElementById('month-selector');
+            const uniqueMonths = [...new Set(sessions.map(s => s.date.substring(0, 7)))];
+            monthSelector.innerHTML = uniqueMonths.map(month => {
+                const date = new Date(month + '-02');
+                const label = date.toLocaleString('default', { month: 'long', year: 'numeric' });
+                return `<option value="${month}">${label}</option>`;
+            }).join('');
+        }
+        
+        function renderLast7Days(sessions, container) {
+            container.innerHTML = '<h2>Last 7 Logged Days</h2>';
+            if (!sessions || sessions.length === 0) {
+                container.innerHTML += '<p>No session data found.</p>'; return;
+            }
+            const lastActivityDate = new Date(sessions[0].date + 'T00:00:00');
+            const sevenDaysAgo = new Date(lastActivityDate);
+            sevenDaysAgo.setDate(lastActivityDate.getDate() - 6);
+            const recentSessions = sessions.filter(s => new Date(s.date + 'T00:00:00') >= sevenDaysAgo);
+            if (recentSessions.length === 0) {
+                container.innerHTML += '<p>No sessions in the last 7 logged days.</p>'; return;
+            }
+            recentSessions.forEach(session => container.appendChild(createSessionElement(session)));
+        }
+
+        function renderMonthlyView(sessions, month, container) {
+            container.innerHTML = '<h2>Weekly Breakdown</h2>';
+            if (!sessions || sessions.length === 0) {
+                container.innerHTML += '<p>No session data found.</p>'; return;
+            }
+            const monthSessions = sessions.filter(s => s.date.startsWith(month));
+            if (monthSessions.length === 0) {
+                container.innerHTML += '<p>No sessions for this month.</p>'; return;
+            }
+            const weeks = [
+                { title: 'Week 1 (Days 1-7)', totalXp: 0, exercises: 0, correct: 0, items: 0 },
+                { title: 'Week 2 (Days 8-14)', totalXp: 0, exercises: 0, correct: 0, items: 0 },
+                { title: 'Week 3 (Days 15-21)', totalXp: 0, exercises: 0, correct: 0, items: 0 },
+                { title: 'Week 4 (Days 22+)', totalXp: 0, exercises: 0, correct: 0, items: 0 }
+            ];
+            monthSessions.forEach(session => {
+                const day = new Date(session.date + 'T00:00:00').getDate();
+                let weekIndex = (day <= 7) ? 0 : (day <= 14) ? 1 : (day <= 21) ? 2 : 3;
+                weeks[weekIndex].totalXp += session.totalXp;
+                session.exercises.forEach(ex => {
+                    weeks[weekIndex].exercises++;
+                    weeks[weekIndex].correct += ex.correct;
+                    weeks[weekIndex].items += ex.items;
+                });
+            });
+            let contentAdded = false;
+            weeks.forEach(week => {
+                if (week.totalXp > 0) {
+                    contentAdded = true;
+                    const accuracy = week.items > 0 ? Math.round((week.correct / week.items) * 100) : 0;
+                    container.insertAdjacentHTML('beforeend', `<div class="week-summary">
+                        <div class="week-header"><div class="week-title">${week.title}</div><div class="week-xp">Total XP: ${week.totalXp}</div></div>
+                        <div class="exercise-details">Exercises: ${week.exercises} &bull; Overall Accuracy: ${accuracy}%</div>
+                        <div class="progress-bar-container"><div class="progress-bar" style="width: ${accuracy}%;"></div></div>
+                    </div>`);
+                }
+            });
+             if (!contentAdded) { container.innerHTML += '<p>No sessions for this month.</p>'; }
+        }
+        
+        function renderMonthlyComparison(sessions, container) {
+            container.innerHTML = '<h2>Monthly XP Comparison</h2>';
+            if (!sessions || sessions.length === 0) {
+                container.innerHTML += '<p>No session data found.</p>'; return;
+            }
+            const monthlyData = {};
+            sessions.forEach(session => {
+                const month = session.date.substring(0, 7);
+                monthlyData[month] = (monthlyData[month] || 0) + session.totalXp;
+            });
+            const sortedMonths = Object.keys(monthlyData).sort();
+            const maxTotalXp = Math.max(0, ...Object.values(monthlyData));
+            const chart = document.createElement('div');
+            chart.className = 'comparison-chart';
+            sortedMonths.forEach(month => {
+                const totalXp = monthlyData[month];
+                const barHeight = maxTotalXp > 0 ? (totalXp / maxTotalXp) * 100 : 0;
+                const monthLabel = new Date(month + '-02').toLocaleString('default', { month: 'short' });
+                const barEl = document.createElement('div');
+                barEl.className = 'chart-bar';
+                barEl.style.height = '0%';
+                setTimeout(() => { barEl.style.height = `${barHeight}%`; }, 100);
+                barEl.innerHTML = `${totalXp}<div class="bar-label">${monthLabel}</div>`;
+                chart.appendChild(barEl);
+            });
+            container.appendChild(chart);
+        }
+
+        function createSessionElement(session) {
+            const sessionEl = document.createElement('div');
+            sessionEl.className = 'session';
+            let exercisesHtml = '';
+            session.exercises.forEach(ex => {
+                exercisesHtml += `<div class="exercise">
+                        <div class="exercise-type">${ex.type.replace(/_/g, ' ')}</div>
+                        <div class="exercise-details">Score: ${ex.correct}/${ex.items} &bull; Accuracy: ${ex.accuracy}% &bull; XP: ${ex.xp}</div>
+                        <div class="progress-bar-container"><div class="progress-bar" style="width: ${ex.accuracy}%;"></div></div>
+                    </div>`;
+            });
+            sessionEl.innerHTML = `<div class="session-header">
+                    <div class="session-date">${new Date(session.date + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</div>
+                    <div class="session-xp">Total XP: ${session.totalXp}</div>
+                </div>
+                ${exercisesHtml}`;
+            return sessionEl;
+        }
+    </script>
+</body>
+</html>

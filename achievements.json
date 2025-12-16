@@ -1,0 +1,12 @@
+[
+    { "id": 1, "name": "HSK Level 1", "image": "achievement_badge/b_hsk1.png", "unlocked": true },
+    { "id": 2, "name": "HSK Level 2", "image": "achievement_badge/b_hsk2.png", "unlocked": true },
+    { "id": 3, "name": "HSK Level 3", "image": "achievement_badge/b_hsk3.png", "unlocked": true },
+    { "id": 4, "name": "HSK Level 4", "image": "achievement_badge/b_hsk4.png", "unlocked": true },
+    { "id": 5, "name": "HSK Level 5", "image": "achievement_badge/b_hsk5.png", "unlocked": false },
+    { "id": 6, "name": "HSK Level 6", "image": "achievement_badge/b_hsk6.png", "unlocked": false },
+    { "id": 7, "name": "10-Day Streak", "image": "achievement_badge/b_hsk1.png", "unlocked": false },
+    { "id": 8, "name": "Perfectionist", "image": "achievement_badge/b_hsk2.png", "unlocked": false },
+    { "id": 9, "name": "XP Grinder", "image": "achievement_badge/b_hsk3.png", "unlocked": false },
+    { "id": 10, "name": "Night Owl", "image": "achievement_badge/b_hsk4.png", "unlocked": false }
+]
